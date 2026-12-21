@@ -12,3 +12,13 @@
   for = "/data.json"
   [headers.values]
     Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/rankings.json"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/saved.json"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

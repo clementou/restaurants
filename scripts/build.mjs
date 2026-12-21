@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, readFile, writeFile } from "node:fs/promises";
+import { cp, rm, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { matchDistinctions } from "./distinctions.mjs";
 import { mergeCollections } from "../public/model.js";
@@ -19,7 +19,20 @@ await cp("public", "dist", { recursive: true });
 const saved = JSON.parse(await readFile("public/google-maps.json", "utf8"));
 const catalogue = JSON.parse(await readFile("data/distinctions.json", "utf8"));
 const aliases = JSON.parse(await readFile("data/distinction-aliases.json", "utf8"));
-const distinctions = matchDistinctions(mergeCollections(data.places, saved.places), catalogue, aliases);
+// Preserve the public raw exports, but send only rankings on the default view.
+// mergeCollections keeps all ranked entries first and appends unmatched saves.
+const merged = mergeCollections(data.places, saved.places);
+const distinctions = matchDistinctions(merged, catalogue, aliases);
+const rankings = {
+  updatedAt: data.updatedAt,
+  total: merged.length,
+  places: merged.slice(0, data.places.length),
+  countries: new Set(merged.map(p => p.country).filter(Boolean)).size,
+  cities: [...new Set(merged.map(p => p.city).filter(Boolean))],
+  cuisines: [...new Set(merged.flatMap(p => p.cuisines))],
+};
+await writeFile("dist/rankings.json", JSON.stringify(rankings));
+await writeFile("dist/saved.json", JSON.stringify(merged.slice(data.places.length)));
 await writeFile("dist/distinctions.json", JSON.stringify(distinctions) + "\n");
 await writeFile(
   "dist/map-config.js",
@@ -46,19 +59,6 @@ const html = (await readFile("dist/index.html", "utf8"))
   .replace('"./app.js"', `"./${appFile}"`)
   .replace('"./styles.css"', `"./${stylesFile}"`);
 await writeFile("dist/index.html", html);
-await mkdir("dist/vendor", { recursive: true });
-for (const [source, target] of [
-  ["leaflet/dist/leaflet.js", "leaflet.js"],
-  ["leaflet/dist/leaflet.css", "leaflet.css"],
-  ["leaflet/LICENSE", "leaflet-LICENSE.txt"],
-  ["leaflet.markercluster/dist/leaflet.markercluster.js", "markercluster.js"],
-  ["leaflet.markercluster/dist/MarkerCluster.css", "markercluster.css"],
-  ["leaflet.markercluster/MIT-LICENCE.txt", "markercluster-LICENSE.txt"],
-])
-  await cp(`node_modules/${source}`, `dist/vendor/${target}`);
-await cp("node_modules/leaflet/dist/images", "dist/vendor/images", {
-  recursive: true,
-});
 console.log(
   `Built restaurant atlas with ${data.places.length} ranked places and ${Object.keys(distinctions.places).length} distinction matches.`,
 );

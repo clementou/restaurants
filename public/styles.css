@@ -1,9 +1,29 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Instrument+Serif:ital@0;1&display=swap");
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("./fonts/dm-sans-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Instrument Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
+}
 
 :root {
   --paper: #f6f3ec;
   --ink: #292b25;
-  --muted: #77796d;
+  --muted: #626657;
   --line: #dfdfd3;
   --wine: #7e3035;
   --green: #526450;
@@ -386,7 +406,7 @@ select {
   font-size: 11px;
   padding: 7px 13px;
   border-radius: 20px;
-  color: #7b7e6f;
+  color: var(--muted);
 }
 .city-chip:hover {
   background: #f0f1e9;
@@ -503,6 +523,8 @@ a.place-row {
   color: var(--muted);
 }
 .place-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 68px;
   display: flex;
   align-items: center;
   gap: 15px;
@@ -526,7 +548,7 @@ a.place-row {
   align-self: flex-start;
   margin-top: 5px;
   font-size: 11px;
-  color: #929588;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .place-info {
@@ -566,13 +588,13 @@ a.place-row {
 .award-history td:last-child { text-align: right; }
 .award-history summary:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
 .place-location {
-  color: #757a6b;
+  color: var(--muted);
   font-size: 10px;
   line-height: 1.5;
 }
 .place-cuisine {
   font-size: 10px;
-  color: #949687;
+  color: var(--muted);
   line-height: 1.5;
 }
 .price {
@@ -621,7 +643,7 @@ a.place-row {
   padding: 13px 16px;
   border-top: 1px solid var(--line);
   font-size: 8px;
-  color: #929587;
+  color: var(--muted);
   background: var(--white);
 }
 .list-footer button {
@@ -926,7 +948,7 @@ a.place-row {
   gap: 20px;
   padding: 20px 0 25px;
   font-size: 10px;
-  color: #8e9281;
+  color: var(--muted);
 }
 .data-links {
   display: flex;
@@ -941,7 +963,7 @@ a.place-row {
   font-family: "Instrument Serif", Georgia, serif;
   font-style: italic;
   font-size: 17px;
-  color: #737d66;
+  color: var(--muted);
 }
 .empty-state,
 .loading-state {

@@ -1,8 +1,6 @@
-import { cartoKey } from "./map-config.js";
 import {
   categories,
   filterPlaces,
-  mergeCollections,
   isRated,
   ratingDistribution,
   awardGroups,
@@ -29,7 +27,8 @@ const state = {
 };
 state.direction = ["asc", "desc"].includes(params.get("direction"))
   ? params.get("direction") : defaultDirection(state.sort);
-let places = [],
+let totalPlaces = 0,
+  places = [],
   filtered = [],
   map,
   clusters,
@@ -176,11 +175,48 @@ function initDropdowns() {
   }, true);
 }
 
-function initMap() {
-  if (!window.L) {
-    $("#map-error").hidden = false;
-    return;
+const mobile = matchMedia("(max-width: 800px)");
+let mapLoading;
+
+// Load the local map library only when its panel is needed. Classic scripts
+// with async=false download together and execute in dependency order.
+function loadMapAsset(file) {
+  return new Promise((resolve, reject) => {
+    const style = file.endsWith(".css");
+    const asset = document.createElement(style ? "link" : "script");
+    const url = new URL("./vendor/" + file, import.meta.url);
+    if (style) {
+      asset.rel = "stylesheet";
+      asset.href = url;
+    } else {
+      asset.async = false;
+      asset.src = url;
+    }
+    asset.onload = resolve;
+    asset.onerror = reject;
+    document.head.insertBefore(asset, $("#atlas-styles"));
+  });
+}
+
+function ensureMap() {
+  if (!mapLoading) {
+    mapLoading = Promise.all([
+      import("./map-config.js"),
+      ...["leaflet.css", "markercluster.css", "leaflet.js", "markercluster.js"].map(loadMapAsset),
+    ]).then(([config]) => {
+      initMap(config.cartoKey);
+      renderMap();
+    }).catch(() => {
+      $("#map-error").hidden = false;
+      map?.remove();
+      map = null;
+      mapLoading = null;
+    });
   }
+  return mapLoading;
+}
+
+function initMap(cartoKey) {
   map = L.map("map", {
     zoomControl: false,
     scrollWheelZoom: true,
@@ -228,7 +264,7 @@ function popupContent(place) {
   return node;
 }
 
-function selectPlace(id, fromMap = false) {
+async function selectPlace(id, fromMap = false) {
   const place = places.find((p) => String(p.id) === String(id));
   if (!place) return;
   id = place.id;
@@ -245,8 +281,10 @@ function selectPlace(id, fromMap = false) {
         top: row.offsetTop - $("#places").offsetTop - 10,
         behavior: reducedMotion ? "instant" : "smooth",
       });
-  } else if (map && markers.has(id)) {
-    if (matchMedia("(max-width: 800px)").matches) setView("map");
+  } else if (hasCoordinates(place)) {
+    if (mobile.matches) setView("map");
+    await ensureMap();
+    if (selectedId !== id || !markers.has(id)) return;
     const marker = markers.get(id);
     // Wait for the mobile map panel to have dimensions before revealing a pin.
     requestAnimationFrame(() => {
@@ -282,7 +320,7 @@ function renderMap() {
       }),
       title: `${place.name} — ${rating(place)} / 10`,
       alt: `${place.name}, rated ${rating(place)}`,
-    }).bindPopup(popupContent(place), { maxWidth: 290, minWidth: 230 });
+    }).bindPopup(() => popupContent(place), { maxWidth: 290, minWidth: 230 });
     marker.on("click", () => selectPlace(place.id, true));
     markers.set(place.id, marker);
   }
@@ -360,7 +398,7 @@ function render({ updateMap = true } = {}) {
   filtered = filterPlaces(places, state);
   renderDistribution();
   $("#result-count").textContent =
-    `${filtered.length.toLocaleString()} ${filtered.length === 1 ? "place" : "places"}${filtered.length !== places.length ? ` of ${places.length}` : " to explore"}`;
+    `${filtered.length.toLocaleString()} ${filtered.length === 1 ? "place" : "places"}${filtered.length !== totalPlaces ? ` of ${totalPlaces}` : " to explore"}`;
   $("#favorites").setAttribute("aria-pressed", String(state.favorites));
   $("#category").value = state.category;
   $("#search").value = state.query;
@@ -400,7 +438,7 @@ function render({ updateMap = true } = {}) {
           const closed =
             place.status === "CLOSED_PERMANENTLY" ||
             place.status === "CLOSED_TEMPORARILY";
-          const addedDate = Number.isFinite(Date.parse(place.addedAt))
+          const addedDate = state.sort === "recent" && Number.isFinite(Date.parse(place.addedAt))
             ? "Added " + new Date(place.addedAt).toLocaleDateString("en-US", {
                 month: "short", day: "numeric", year: "numeric",
               })
@@ -442,18 +480,27 @@ function setView(view) {
     });
 }
 
+async function loadJSON(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Could not load " + url.pathname);
+  return response.json();
+}
+
+function loadSaved() {
+  return loadJSON(new URL("./saved.json", import.meta.url));
+}
+
 async function init() {
-  const response = await fetch(new URL("./data.json", import.meta.url));
-  if (!response.ok) throw new Error("Could not load restaurant data");
-  const data = await response.json();
-  const savedResponse = await fetch(new URL("./google-maps.json", import.meta.url));
-  if (!savedResponse.ok) throw new Error("Could not load saved places");
-  const saved = await savedResponse.json();
-  places = mergeCollections(data.places, saved.places);
+  const [data, saved, distinctions] = await Promise.all([
+    loadJSON(new URL("./rankings.json", import.meta.url)),
+    state.collection === "ranked" ? null : loadSaved(),
+    loadJSON(new URL("./distinctions.json", import.meta.url)).catch(() => null),
+  ]);
+  totalPlaces = data.total;
+  places = data.places.concat(saved || []);
+  let savedLoaded = saved !== null;
   try {
-    const response = await fetch(new URL("./distinctions.json", import.meta.url));
-    if (!response.ok) throw new Error("Distinctions unavailable");
-    const distinctions = await response.json();
+    if (!distinctions) throw new Error("Distinctions unavailable");
     distinctionsCheckedAt = new Date(distinctions.checkedAt).toLocaleDateString("en-US", {
       month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
     });
@@ -464,10 +511,8 @@ async function init() {
   } catch {
     $("#distinctions-note").textContent = "Restaurant distinctions are temporarily unavailable. Your personal ratings are still shown.";
   }
-  $("#total").textContent = places.length.toLocaleString();
-  $("#countries").textContent = new Set(
-    places.map((p) => p.country).filter(Boolean),
-  ).size;
+  $("#total").textContent = totalPlaces.toLocaleString();
+  $("#countries").textContent = data.countries;
   $("#updated").textContent =
     "Updated " +
     new Date(data.updatedAt).toLocaleDateString("en-US", {
@@ -483,8 +528,8 @@ async function init() {
   }
   if (!(state.category in categories)) state.category = "";
   for (const [selector, values] of [
-    ["#city", places.map((p) => p.city)],
-    ["#cuisine", places.flatMap((p) => p.cuisines)],
+    ["#city", data.cities],
+    ["#cuisine", data.cuisines],
   ]) {
     for (const value of [...new Set(values)]
       .filter(Boolean)
@@ -506,27 +551,47 @@ async function init() {
     "New York, NY",
     "Paris",
   ]
-    .filter((city) => !city || places.some((p) => p.city === city))
+    .filter((city) => !city || data.cities.includes(city))
     .map(
       (city) =>
         `<button class="city-chip" data-city="${esc(city)}" aria-pressed="false">${esc(city ? city.replace(/, [A-Z]{2}$/, "") : "Everywhere")}</button>`,
     )
     .join("");
-  try {
-    initMap();
-  } catch {
-    $("#map-error").hidden = false;
-    map?.remove();
-    map = null;
-  }
   render();
+  if (!mobile.matches) ensureMap();
+  mobile.addEventListener("change", () => {
+    if (!mobile.matches) ensureMap().then(fitMap);
+  });
   $("#rating-distribution").addEventListener("toggle", renderDistribution);
   $("#search").addEventListener("input", (event) => {
     state.query = event.target.value;
     render();
   });
-  $("#collection").addEventListener("change", (event) => {
-    state.collection = event.target.value;
+  $("#collection").addEventListener("change", async (event) => {
+    const select = event.target;
+    const next = select.value;
+    if (!savedLoaded && next !== "ranked") {
+      select.disabled = true;
+      dropdowns.forEach(dropdown => dropdown.sync());
+      $("#result-count").textContent = "Loading saved places…";
+      try {
+        const extra = await loadSaved();
+        places = places.concat(extra.map(place => ({
+          ...place, awards: distinctions?.places?.[place.id] || [],
+        })));
+        savedLoaded = true;
+      } catch {
+        select.value = state.collection;
+        $("#result-count").textContent = "Unable to load saved places. Try again.";
+        return;
+      } finally {
+        select.disabled = false;
+        dropdowns.forEach(dropdown => dropdown.sync());
+      }
+      // Another filter or reset may have restored the original view.
+      if (select.value !== next) return;
+    }
+    state.collection = next;
     state.category = "";
     state.city = "";
     state.cuisine = "";
@@ -576,7 +641,7 @@ async function init() {
   document.querySelectorAll(".view-switch button").forEach((button) =>
     button.addEventListener("click", () => {
       setView(button.dataset.view);
-      if (button.dataset.view === "map") requestAnimationFrame(fitMap);
+      if (button.dataset.view === "map") ensureMap().then(() => requestAnimationFrame(fitMap));
     }),
   );
   $(".export-link").addEventListener("click", (event) => {

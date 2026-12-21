@@ -5,7 +5,7 @@ category/city/cuisine filters, search, and CSV export.
 
 - Website: https://clementou.com/restaurants/
 - Independent Netlify site: https://clementou-restaurants.netlify.app
-- Repository: https://github.com/clementou/restuarants (spelling as requested)
+- Repository: https://github.com/clementou/restaurants
 
 ## Run locally
 
@@ -13,9 +13,13 @@ Use Node.js 24 LTS (`nvm use` reads `.nvmrc`), npm, and Python 3. No Python depe
 Set `CARTO_BASEMAP_API_KEY=your-key` in a local `.env` file before building.
 
 ```sh
-npm ci
 npm run dev
 ```
+
+The build uses only Node built-ins. The two map packages in the lockfile
+are used only to refresh the licensed browser files in `public/vendor/`.
+After updating the pinned versions, run `npm ci` and
+`node scripts/update-map-assets.mjs`, then commit the refreshed files.
 
 Open http://localhost:4173. A public snapshot is included, so browsing and building
 do not require Beli credentials. The map uses locally bundled Leaflet and
